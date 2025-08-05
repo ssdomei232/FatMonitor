@@ -69,5 +69,45 @@ func handleListAgent(c *gin.Context) {
 }
 
 func handleAlarmStatus(c *gin.Context) {
+	db := HandleSqlConnection()
+	defer db.Close()
 
+	rows, err := db.Query("SELECT id, alarmType, expiration FROM alarmStatus")
+	if err != nil {
+		log.Printf("查询数据库失败: %v\n", err)
+		c.AbortWithStatusJSON(http.StatusInternalServerError, gin.H{"error": "数据库查询失败"})
+		return
+	}
+	defer rows.Close()
+
+	var alarms []struct {
+		ID         int    `json:"id"`
+		AlarmType  string `json:"alarmType"`
+		Expiration int64  `json:"expiration"`
+	}
+
+	for rows.Next() {
+		var alarm struct {
+			ID         int    `json:"id"`
+			AlarmType  string `json:"alarmType"`
+			Expiration int64  `json:"expiration"`
+		}
+		if err := rows.Scan(&alarm.ID, &alarm.AlarmType, &alarm.Expiration); err != nil {
+			log.Printf("扫描行失败: %v\n", err)
+			c.AbortWithStatusJSON(http.StatusInternalServerError, gin.H{"error": "数据解析失败"})
+			return
+		}
+		alarms = append(alarms, alarm)
+	}
+
+	if err := rows.Err(); err != nil {
+		log.Printf("遍历结果失败: %v\n", err)
+		c.AbortWithStatusJSON(http.StatusInternalServerError, gin.H{"error": "数据遍历失败"})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"code":    200,
+		"message": alarms,
+	})
 }
