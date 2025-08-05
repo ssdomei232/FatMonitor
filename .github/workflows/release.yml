@@ -1,0 +1,59 @@
+name: Go Build and Release
+
+on:
+  push:
+    tags:
+      - "*" # 当推送任何 tag 时触发
+
+jobs:
+  build-and-release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v3
+
+      - name: Set up Go
+        uses: actions/setup-go@v3
+        with:
+          go-version: "1.23"
+
+      - name: Get dependencies
+        run: go mod tidy
+
+      - name: Build project
+        run: go build -o Cat-API
+
+      - name: Install jq
+        run: apt-get update && apt-get install -y jq
+
+      - name: Create Release via API
+        env:
+          GITEA_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+          REPO_OWNER: mei
+          REPO_NAME: FatMonitor
+          TAG_NAME: ${{ gitea.ref_name }}
+        run: |
+          set -e
+          # 使用 jq 安全构造 JSON 数据
+          JSON_DATA=$(jq -n \
+            --arg tag "$TAG_NAME" \
+            '{tag_name: $tag, name: "Release $tag", body: "Automated release"}')
+          
+          # 创建 Release 并获取 ID
+          RELEASE_RESPONSE=$(curl -s -X POST \
+            -H "Content-Type: application/json" \
+            -H "Authorization: token $GITEA_TOKEN" \
+            -d "$JSON_DATA" \
+            "https://git.mmeiblog.cn/api/v1/repos/$REPO_OWNER/$REPO_NAME/releases")
+          
+          RELEASE_ID=$(echo "$RELEASE_RESPONSE" | jq -r '.id')
+          if [ -z "$RELEASE_ID" ] || [ "$RELEASE_ID" = "null" ]; then
+            echo "Failed to create release: $RELEASE_RESPONSE"
+            exit 1
+          fi
+
+          # 上传构建产物
+          curl -s -X POST \
+            -H "Authorization: token $GITEA_TOKEN" \
+            -F "attachment=@Cat-API" \
+            "https://git.mmeiblog.cn/api/v1/repos/$REPO_OWNER/$REPO_NAME/releases/$RELEASE_ID/assets?name=Cat-API"
