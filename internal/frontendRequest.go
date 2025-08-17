@@ -3,6 +3,7 @@ package internal
 import (
 	"log"
 	"net/http"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	_ "github.com/mattn/go-sqlite3"
@@ -11,10 +12,10 @@ import (
 func HandleFrontendRequest(c *gin.Context) {
 	api := c.Param("api")
 	switch api {
-	case "agent":
+	case "agent": // 后续需要加上具体数据的返还
 		handleListAgent(c)
-	case "alarmStatus":
-		handleAlarmStatus(c)
+	case "warning": // 负责最上方告警框(没有告警就显示一切正常)
+		handleWaring(c)
 	default:
 		c.JSON(404, gin.H{
 			"code":    404,
@@ -23,14 +24,15 @@ func HandleFrontendRequest(c *gin.Context) {
 	}
 }
 
+// 查询所有Agent
 func handleListAgent(c *gin.Context) {
 	db := HandleSqlConnection()
 	defer db.Close()
 
 	rows, err := db.Query("SELECT id, type, host, agentName FROM agents")
 	if err != nil {
-		log.Printf("查询数据库失败: %v\n", err)
-		c.AbortWithStatusJSON(http.StatusInternalServerError, gin.H{"error": "数据库查询失败"})
+		log.Printf("数据库查询失败: %v\n", err)
+		c.AbortWithStatusJSON(500, gin.H{"code": 500, "error": "数据库查询失败", "message": err})
 		return
 	}
 	defer rows.Close()
@@ -51,15 +53,15 @@ func handleListAgent(c *gin.Context) {
 		}
 		if err := rows.Scan(&agent.ID, &agent.Type, &agent.Host, &agent.AgentName); err != nil {
 			log.Printf("扫描行失败: %v\n", err)
-			c.AbortWithStatusJSON(http.StatusInternalServerError, gin.H{"error": "数据解析失败"})
+			c.AbortWithStatusJSON(500, gin.H{"code": 500, "error": "扫描行失败", "message": err})
 			return
 		}
 		agents = append(agents, agent)
 	}
 
 	if err := rows.Err(); err != nil {
-		log.Printf("遍历结果失败: %v\n", err)
-		c.AbortWithStatusJSON(http.StatusInternalServerError, gin.H{"error": "数据遍历失败"})
+		log.Printf("数据遍历失败: %v\n", err)
+		c.AbortWithStatusJSON(500, gin.H{"code": 500, "error": "数据遍历失败", "message": err})
 		return
 	}
 
@@ -68,46 +70,61 @@ func handleListAgent(c *gin.Context) {
 		"message": agents})
 }
 
-func handleAlarmStatus(c *gin.Context) {
+// 查询正在告警的项目
+func handleWaring(c *gin.Context) {
+	now := time.Now().Unix()
 	db := HandleSqlConnection()
 	defer db.Close()
 
-	rows, err := db.Query("SELECT id, alarmType, expiration FROM alarmStatus")
+	rows, err := db.Query("SELECT id, alarmType, expirationTime, alarmName FROM warning") // expirationTime-20m 设为最近一次告警时间
 	if err != nil {
-		log.Printf("查询数据库失败: %v\n", err)
-		c.AbortWithStatusJSON(http.StatusInternalServerError, gin.H{"error": "数据库查询失败"})
+		log.Printf("数据库查询失败: %v\n", err)
+		c.AbortWithStatusJSON(500, gin.H{"code": 500, "error": "数据库查询失败", "message": err})
 		return
 	}
 	defer rows.Close()
 
-	var alarms []struct {
+	var warnings []struct {
 		ID         int    `json:"id"`
 		AlarmType  string `json:"alarmType"`
-		Expiration int64  `json:"expiration"`
+		Expiration int64  `json:"startAt"`
+		AlarmName  string `json:"alarmName"`
 	}
 
 	for rows.Next() {
-		var alarm struct {
+		var warning struct {
 			ID         int    `json:"id"`
 			AlarmType  string `json:"alarmType"`
-			Expiration int64  `json:"expiration"`
+			Expiration int64  `json:"startAt"`
+			AlarmName  string `json:"alarmName"`
 		}
-		if err := rows.Scan(&alarm.ID, &alarm.AlarmType, &alarm.Expiration); err != nil {
+		if err := rows.Scan(&warning.ID, &warning.AlarmType, &warning.Expiration, &warning.AlarmName); err != nil {
 			log.Printf("扫描行失败: %v\n", err)
-			c.AbortWithStatusJSON(http.StatusInternalServerError, gin.H{"error": "数据解析失败"})
+			c.AbortWithStatusJSON(500, gin.H{"code": 500, "error": "扫描行失败", "message": err})
 			return
 		}
-		alarms = append(alarms, alarm)
+		if warning.Expiration > now {
+			warning.Expiration -= 20 * 60
+			warnings = append(warnings, warning)
+		}
 	}
 
 	if err := rows.Err(); err != nil {
-		log.Printf("遍历结果失败: %v\n", err)
-		c.AbortWithStatusJSON(http.StatusInternalServerError, gin.H{"error": "数据遍历失败"})
+		log.Printf("数据遍历失败: %v\n", err)
+		c.AbortWithStatusJSON(500, gin.H{"code": 500, "error": "数据遍历失败", "message": err})
 		return
 	}
 
+	var hasWarnings bool
+	if len(warnings) == 0 {
+		hasWarnings = false
+	} else {
+		hasWarnings = true
+	}
+
 	c.JSON(http.StatusOK, gin.H{
-		"code":    200,
-		"message": alarms,
+		"code":        200,
+		"hasWarnings": hasWarnings,
+		"message":     warnings,
 	})
 }

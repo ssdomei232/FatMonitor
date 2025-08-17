@@ -12,6 +12,6 @@ func main() {
 	r.POST("/receive/airConditioner", internal.HandleAirConditioner)
 
 	r.GET("/public/:api", internal.HandleFrontendRequest)
-
+	r.Static("/static", "./static")
 	r.Run()
 }
