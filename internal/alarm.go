@@ -3,6 +3,7 @@ package internal
 import (
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"net/http"
@@ -14,8 +15,13 @@ import (
 
 const expirationDuration = 20 * 60
 
-func HandleAlarm(alarmType string, timestamp int64) {
-	message := fmt.Sprintf("[告警]: %s", alarmType)
+func HandleAlarm(agentID int, alarmType string, timestamp int64) {
+	alarmName, err := getAlarmName(agentID, alarmType)
+	if err != nil {
+		log.Printf("数据库查询失败: %v, alarmType=%s\n", err, alarmType)
+		return
+	}
+	message := fmt.Sprintf("[告警]: %s", alarmName)
 	db := HandleSqlConnection()
 	if db == nil {
 		log.Printf("数据库连接失败: alarmType=%s\n", alarmType)
@@ -30,41 +36,25 @@ func HandleAlarm(alarmType string, timestamp int64) {
 	}
 
 	var expirationTime int64
-	err = tx.QueryRow("SELECT expirationTime FROM alarmStatus WHERE alarmType = ? FOR UPDATE", alarmType).
+	err = tx.QueryRow("SELECT expirationTime FROM alarmStatus WHERE agentID = ? AND alarmType = ? FOR UPDATE", agentID, alarmType).
 		Scan(&expirationTime)
 
-	switch {
-	case err == sql.ErrNoRows:
-		// 插入新记录
-		_, err := tx.Exec("INSERT INTO alarmStatus (alarmType, expirationTime) VALUES (?, ?)",
-			alarmType, timestamp+expirationDuration)
-		if err != nil {
-			log.Printf("插入新记录失败: %v, alarmType=%s\n", err, alarmType)
-			tx.Rollback()
-			return
-		}
-		log.Printf("插入新记录成功")
-
-		// 新插入的记录直接触发通知
-		sendDingTalkNotification(message)
-
-	case err != nil:
+	if err != nil {
 		log.Printf("查询报警状态失败: %v, alarmType=%s\n", err, alarmType)
 		tx.Rollback()
 		return
+	}
 
-	default:
-		if timestamp > expirationTime {
-			_, err := tx.Exec("UPDATE alarmStatus SET expirationTime = ? WHERE alarmType = ?",
-				timestamp+expirationDuration, alarmType)
-			if err != nil {
-				log.Printf("更新过期时间失败: %v, alarmType=%s\n", err, alarmType)
-				tx.Rollback()
-				return
-			}
-			log.Printf("更新过期时间成功")
-			sendDingTalkNotification(message)
+	if timestamp > expirationTime {
+		_, err := tx.Exec("UPDATE alarmStatus SET expirationTime = ? WHERE alarmType = ?",
+			timestamp+expirationDuration, alarmType)
+		if err != nil {
+			log.Printf("更新过期时间失败: %v, alarmType=%s\n", err, alarmType)
+			tx.Rollback()
+			return
 		}
+		log.Printf("更新过期时间成功")
+		sendDingTalkNotification(message)
 	}
 
 	err = tx.Commit()
@@ -75,7 +65,7 @@ func HandleAlarm(alarmType string, timestamp int64) {
 	}
 }
 
-func HandleNormal(alarmType string, timestamp int64) {
+func HandleNormal(agentID int, alarmType string, timestamp int64) {
 	db := HandleSqlConnection()
 	if db == nil {
 		log.Printf("数据库连接失败: alarmType=%s\n", alarmType)
@@ -90,37 +80,25 @@ func HandleNormal(alarmType string, timestamp int64) {
 	}
 
 	var expirationTime int64
-	err = tx.QueryRow("SELECT expirationTime FROM alarmStatus WHERE alarmType = ? FOR UPDATE", alarmType).
+	err = tx.QueryRow("SELECT expirationTime FROM alarmStatus WHERE agentID = ? AND alarmType = ? FOR UPDATE", agentID, alarmType).
 		Scan(&expirationTime)
 
-	switch {
-	case err == sql.ErrNoRows:
-		// 插入新记录
-		_, err := tx.Exec("INSERT INTO alarmStatus (type, expirationTime) VALUES (?, ?)",
-			alarmType, timestamp-1)
-		if err != nil {
-			log.Printf("插入新记录失败: %v, alarmType=%s\n", err, alarmType)
-			tx.Rollback()
-			return
-		}
-
-	case err != nil:
+	if err != nil {
 		log.Printf("查询报警状态失败: %v, alarmType=%s\n", err, alarmType)
 		tx.Rollback()
 		return
+	}
 
-	default:
-		if timestamp < expirationTime {
-			_, err := tx.Exec("UPDATE alarmStatus SET expirationTime = ? WHERE alarmType = ?",
-				timestamp-1, alarmType)
-			if err != nil {
-				log.Printf("更新过期时间失败: %v, alarmType=%s\n", err, alarmType)
-				tx.Rollback()
-				return
-			}
-			message := fmt.Sprintf("[恢复]: %s ", alarmType)
-			sendDingTalkNotification(message)
+	if timestamp < expirationTime {
+		_, err := tx.Exec("UPDATE alarmStatus SET expirationTime = ? WHERE alarmType = ?",
+			timestamp-1, alarmType)
+		if err != nil {
+			log.Printf("更新过期时间失败: %v, alarmType=%s\n", err, alarmType)
+			tx.Rollback()
+			return
 		}
+		message := fmt.Sprintf("[恢复]: %s ", alarmType)
+		sendDingTalkNotification(message)
 	}
 
 	err = tx.Commit()
@@ -129,6 +107,24 @@ func HandleNormal(alarmType string, timestamp int64) {
 		tx.Rollback()
 		return
 	}
+}
+
+func getAlarmName(agentID int, alarmType string) (alarmName string, err error) {
+	db := HandleSqlConnection()
+	if db == nil {
+		return "", errors.New("数据库打开失败")
+	}
+	defer db.Close()
+
+	err = db.QueryRow("SELECT alarmName FROM alarmStatus WHERE agentID = ? AND alarmType = ?", agentID, alarmType).Scan(&alarmName)
+	if err != nil {
+		if err == sql.ErrNoRows {
+			return "", nil
+		}
+		log.Printf("数据库查询失败: %v", err)
+		return "", err
+	}
+	return alarmName, nil
 }
 
 func sendDingTalkNotification(message string) error {
