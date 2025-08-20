@@ -15,16 +15,10 @@ import (
 func HandleFrontendRequest(c *gin.Context) {
 	api := c.Param("api")
 	switch api {
-	case "airConditioner1Preview":
-		agentID, err := strconv.Atoi(c.Param("id"))
-		if err != nil {
-			c.JSON(http.StatusBadRequest, gin.H{
-				"code":    400,
-				"message": "无效的参数",
-			})
-			return
-		}
-		handleAirConditionerPreview(c, agentID)
+	case "acPreview":
+		handleACPreview(c)
+	case "acHistory":
+		GetACHistory(c)
 	case "warning": // 负责最上方告警框(没有告警就显示一切正常)
 		handleWaring(c)
 	default:
@@ -36,7 +30,15 @@ func HandleFrontendRequest(c *gin.Context) {
 }
 
 // 查询空调概况
-func handleAirConditionerPreview(c *gin.Context, agentID int) {
+func handleACPreview(c *gin.Context) {
+	// agentID, err := strconv.Atoi(c.DefaultQuery("id"))
+	// if err != nil {
+	// 	c.JSON(http.StatusBadRequest, gin.H{
+	// 		"code":    400,
+	// 		"message": "无效的参数",
+	// 	})
+	// 	return
+	// }
 	// db := HandleSqlConnection()
 	// defer db.Close()
 
@@ -141,6 +143,46 @@ func handleWaring(c *gin.Context) {
 		"hasWarnings": hasWarnings,
 		"message":     warnings,
 	})
+}
+
+// 查询指定空调的历史数据
+func GetACHistory(c *gin.Context) {
+	dataTpye := c.DefaultQuery("type", "")
+	agentID, err := strconv.Atoi(c.DefaultQuery("id", ""))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{
+			"code":    400,
+			"message": "无效的参数",
+		})
+		return
+	}
+
+	type ACHistory struct {
+		AgentID   int    `json:"agentID"`
+		Timestamp int64  `json:"timestamp"`
+		Data      uint64 `json:"data"`
+	}
+	var history []ACHistory
+	db := HandleSqlConnection()
+	if db == nil {
+		log.Printf("数据库打开失败")
+		c.AbortWithStatusJSON(500, gin.H{"code": 500, "message": "数据库打开失败"})
+		return
+	}
+	defer db.Close()
+	rows, err := db.Query("SELECT agentID, timestamp, data FROM ACHistory WHERE agentID = ? AND dataType = ? ORDER BY timestamp DESC LIMIT 100", agentID, dataTpye)
+	if err != nil {
+		log.Printf("数据库查询失败: %v\n", err)
+		c.AbortWithStatusJSON(500, gin.H{"code": 500, "message": "数据库查询失败"})
+		return
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var historyItem ACHistory
+		rows.Scan(&historyItem.AgentID, &historyItem.Timestamp, &historyItem.Data)
+		history = append(history, historyItem)
+	}
+	c.JSON(200, gin.H{"code": 200, "message": history})
 }
 
 func getAgentName(agentID int) (agentName string, err error) {

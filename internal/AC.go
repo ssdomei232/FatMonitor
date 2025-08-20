@@ -55,7 +55,7 @@ var analogThresholds = map[string][2]uint16{
 	"IndoorHumidity": {0, 100}, // 室内湿度范围 0~100
 }
 
-// getAnalogThreshold 获取模拟量字段的阈值范围
+// 获取模拟量字段的阈值范围
 func getAnalogThreshold(fieldName string) (low, high uint16) {
 	threshold, ok := analogThresholds[fieldName]
 	if !ok {
@@ -86,17 +86,24 @@ func HandleAirConditioner(c *gin.Context) {
 
 		switch field.Type.Kind() {
 		case reflect.Bool:
-			if field.Name == "RemoteSwitch" || field.Name == "RunSignal" { // 需要跳过检查的项目
+			if field.Name == "RemoteSwitch" || field.Name == "RunSignal" || field.Name == "Cond1" || field.Name == "Cond2" { // Need skip projects
 				continue
+			} else if field.Name == "Comp1" || field.Name == "Comp2" {
+				RecordACHistory(receivedData.AgentID, receivedData.Timestamp, func(b bool) uint64 {
+					if b {
+						return 1
+					}
+					return 0
+				}(value.Bool()), field.Name)
 			} else if value.Bool() {
 				HandleAlarm(receivedData.AgentID, field.Name, receivedData.Timestamp)
 			} else if !value.Bool() {
 				HandleNormal(receivedData.AgentID, field.Name, receivedData.Timestamp)
 			}
 		case reflect.Uint16:
-			// 检查模拟量是否超出阈值
 			low, high := getAnalogThreshold(field.Name)
 			v := value.Uint()
+			RecordACHistory(receivedData.AgentID, receivedData.Timestamp, v, field.Name) // Recored History Data
 			if v < uint64(low) {
 				alarmType := fmt.Sprintf("%s%s", field.Name, "Low")
 				HandleAlarm(receivedData.AgentID, alarmType, receivedData.Timestamp)
@@ -104,7 +111,42 @@ func HandleAirConditioner(c *gin.Context) {
 				alarmType := fmt.Sprintf("%s%s", field.Name, "High")
 				HandleAlarm(receivedData.AgentID, alarmType, receivedData.Timestamp)
 			}
-
 		}
 	}
+
+	c.JSON(200, gin.H{
+		"code":    200,
+		"message": "success",
+	})
 }
+
+// 此函数用于开发时批量插入数据(用apifox请求一下就行)
+// func HandleAirConditioner(c *gin.Context) {
+// 	var receivedData airConditionerBodyMessage
+
+// 	if err := c.ShouldBindJSON(&receivedData); err != nil {
+// 		c.JSON(http.StatusBadRequest, gin.H{
+// 			"code":    400,
+// 			"message": err,
+// 		})
+// 		return
+// 	}
+
+// 	// 使用反射遍历 ACStatus 结构体字段
+// 	ac := receivedData.Message
+// 	typ := reflect.TypeOf(ac)
+
+// 	for i := 0; i < typ.NumField(); i++ {
+// 		field := typ.Field(i)
+
+// 		switch field.Type.Kind() {
+// 		case reflect.Bool:
+// 			db := HandleSqlConnection()
+// 			alarmName, _ := getAlarmName(1, field.Name)
+// 			db.Exec("INSERT INTO alarmStatus (agentID, expirationTime, alarmName, alarmType) VALUES (?, ?, ?, ?)", 2, time.Now().Unix(), alarmName, field.Name)
+// 			log.Printf("Inserted alarm into database: %s", field.Name)
+// 		case reflect.Uint16:
+// 			continue
+// 		}
+// 	}
+// }

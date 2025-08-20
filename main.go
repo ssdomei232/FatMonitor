@@ -15,6 +15,7 @@ func main() {
 	r.GET("/public/:api", internal.HandleFrontendRequest)
 	r.Static("/static", "./static")
 	r.Run(":6767")
+	// TODO: 定时清理数据库
 }
 
 func handleIndex(c *gin.Context) {
