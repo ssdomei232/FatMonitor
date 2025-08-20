@@ -21,7 +21,12 @@ func HandleAlarm(agentID int, alarmType string, timestamp int64) {
 		log.Printf("数据库查询失败: %v, alarmType=%s\n", err, alarmType)
 		return
 	}
-	message := fmt.Sprintf("[告警]: %s", alarmName)
+	agentName, err := getAgentName(agentID)
+	if err != nil {
+		log.Printf("数据库查询失败: %v, alarmType=%s\n", err, alarmType)
+		return
+	}
+	message := fmt.Sprintf("[告警]: %s%s", agentName, alarmName)
 	db := HandleSqlConnection()
 	if db == nil {
 		log.Printf("数据库连接失败: alarmType=%s\n", alarmType)
@@ -36,7 +41,7 @@ func HandleAlarm(agentID int, alarmType string, timestamp int64) {
 	}
 
 	var expirationTime int64
-	err = tx.QueryRow("SELECT expirationTime FROM alarmStatus WHERE agentID = ? AND alarmType = ? FOR UPDATE", agentID, alarmType).
+	err = tx.QueryRow("SELECT expirationTime FROM alarmStatus WHERE agentID = ? AND alarmType = ?", agentID, alarmType).
 		Scan(&expirationTime)
 
 	if err != nil {
@@ -80,7 +85,7 @@ func HandleNormal(agentID int, alarmType string, timestamp int64) {
 	}
 
 	var expirationTime int64
-	err = tx.QueryRow("SELECT expirationTime FROM alarmStatus WHERE agentID = ? AND alarmType = ? FOR UPDATE", agentID, alarmType).
+	err = tx.QueryRow("SELECT expirationTime FROM alarmStatus WHERE agentID = ? AND alarmType = ?", agentID, alarmType).
 		Scan(&expirationTime)
 
 	if err != nil {
@@ -97,7 +102,19 @@ func HandleNormal(agentID int, alarmType string, timestamp int64) {
 			tx.Rollback()
 			return
 		}
-		message := fmt.Sprintf("[恢复]: %s ", alarmType)
+		alarmName, err := getAlarmName(agentID, alarmType)
+		if err != nil {
+			log.Printf("数据库查询失败: %v, alarmType=%s\n", err, alarmType)
+			tx.Rollback()
+			return
+		}
+		agentName, err := getAgentName(agentID)
+		if err != nil {
+			log.Printf("数据库查询失败: %v, alarmType=%s\n", err, alarmType)
+			tx.Rollback()
+			return
+		}
+		message := fmt.Sprintf("[恢复]: %s%s ", agentName, alarmName)
 		sendDingTalkNotification(message)
 	}
 

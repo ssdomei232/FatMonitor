@@ -86,18 +86,22 @@ func HandleAirConditioner(c *gin.Context) {
 
 		switch field.Type.Kind() {
 		case reflect.Bool:
-			if value.Bool() {
+			if field.Name == "RemoteSwitch" || field.Name == "RunSignal" { // 需要跳过检查的项目
+				continue
+			} else if value.Bool() {
 				HandleAlarm(receivedData.AgentID, field.Name, receivedData.Timestamp)
+			} else if !value.Bool() {
+				HandleNormal(receivedData.AgentID, field.Name, receivedData.Timestamp)
 			}
 		case reflect.Uint16:
 			// 检查模拟量是否超出阈值
 			low, high := getAnalogThreshold(field.Name)
 			v := value.Uint()
 			if v < uint64(low) {
-				alarmType := fmt.Sprintf("%s%s", field.Name, "过低")
+				alarmType := fmt.Sprintf("%s%s", field.Name, "Low")
 				HandleAlarm(receivedData.AgentID, alarmType, receivedData.Timestamp)
 			} else if v > uint64(high) {
-				alarmType := fmt.Sprintf("%s%s", field.Name, "过高")
+				alarmType := fmt.Sprintf("%s%s", field.Name, "High")
 				HandleAlarm(receivedData.AgentID, alarmType, receivedData.Timestamp)
 			}
 

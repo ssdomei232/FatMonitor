@@ -7,11 +7,16 @@ import (
 
 func main() {
 	r := gin.Default()
-	// r.LoadHTMLGlob("templates/*")
+	r.LoadHTMLGlob("templates/*")
+	r.GET("/", handleIndex)
 
 	r.POST("/receive/airConditioner", internal.HandleAirConditioner)
 
 	r.GET("/public/:api", internal.HandleFrontendRequest)
 	r.Static("/static", "./static")
-	r.Run()
+	r.Run(":6767")
+}
+
+func handleIndex(c *gin.Context) {
+	c.HTML(200, "index.html", gin.H{})
 }
