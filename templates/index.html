@@ -18,14 +18,27 @@
   <div class="max-w-4xl mx-auto">
     <!-- 状态容器 -->
     <div id="status-container" class="mb-8"></div>
+    
+    <!-- 空调监控容器 -->
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+      <div id="ac-monitor-west"></div>
+      <div id="ac-monitor-east"></div>
+    </div>
   </div>
 
   <script>
+    // 模拟API地址（请替换为真实地址）
+    const API_URL = '/public/warning';
+    const AC_API_URL_WEST = '/public/acPreview?id=2'; // 西侧空调
+    const AC_API_URL_EAST = '/public/acPreview?id=1'; // 东侧空调
 
-    // 时间戳格式化函数（根据实际时间戳单位调整）
+    // 定义温度和湿度的安全范围
+    const TEMP_SAFETY_RANGE = { min: 18, max: 26 }; // 室内温度安全范围
+    const SUPPLY_TEMP_SAFETY_RANGE = { min: 12, max: 18 }; // 送风温度安全范围
+    const HUMIDITY_SAFETY_RANGE = { min: 40, max: 60 }; // 湿度安全范围
+
+    // 时间戳格式化函数
     function formatTimestamp(timestamp) {
-      // 注意：示例数据中的时间戳为2755608133，转换后为1970年日期
-      // 请根据实际API返回的时间戳单位进行调整（毫秒/秒）
       const date = new Date(timestamp * 1000);
       return date.toLocaleString('zh-CN', {
         year: 'numeric',
@@ -39,7 +52,7 @@
 
     async function fetchStatus() {
       try {
-        const response = await fetch("/public/warning");
+        const response = await fetch(API_URL);
         const data = await response.json();
         const statusContainer = document.getElementById('status-container');
         
@@ -107,11 +120,113 @@
       }
     }
 
-    // 页面加载时获取状态
+    // 获取空调数据的通用函数
+    async function fetchAcData(apiUrl, containerId, acName) {
+      try {
+        const response = await fetch(apiUrl);
+        const data = await response.json();
+        const container = document.getElementById(containerId);
+        
+        if (data.code === 200) {
+          const acData = data.message;
+          
+          // 判断数值是否在安全范围内
+          const supplyTempColor = acData.SupplyTemp >= SUPPLY_TEMP_SAFETY_RANGE.min && acData.SupplyTemp <= SUPPLY_TEMP_SAFETY_RANGE.max ? 'text-green-600' : 'text-red-600';
+          const indoorTempColor = acData.IndoorTemp >= TEMP_SAFETY_RANGE.min && acData.IndoorTemp <= TEMP_SAFETY_RANGE.max ? 'text-green-600' : 'text-red-600';
+          const humidityColor = acData.IndoorHumidity >= HUMIDITY_SAFETY_RANGE.min && acData.IndoorHumidity <= HUMIDITY_SAFETY_RANGE.max ? 'text-green-600' : 'text-red-600';
+          
+          // 压缩机状态
+          const comp1Status = acData.Comp1 ? '运行中' : '已停止';
+          const comp1Color = acData.Comp1 ? 'text-green-600' : 'text-yellow-600';
+          const comp2Status = acData.Comp2 ? '运行中' : '已停止';
+          const comp2Color = acData.Comp2 ? 'text-green-600' : 'text-yellow-600';
+
+          container.innerHTML = `
+            <div class="bg-white border border-gray-200 rounded-lg p-6 shadow-sm h-full">
+              <h2 class="text-xl font-bold text-gray-800 mb-4">${acName}</h2>
+              
+              <div class="grid grid-cols-1 gap-6">
+                <!-- 温度数据 -->
+                <div class="space-y-4">
+                  <div class="flex justify-between items-center p-3 bg-gray-50 rounded-lg">
+                    <span class="font-medium text-gray-700">送风温度:</span>
+                    <span class="text-lg font-bold ${supplyTempColor}">
+                      ${acData.SupplyTemp}°C
+                    </span>
+                  </div>
+                  
+                  <div class="flex justify-between items-center p-3 bg-gray-50 rounded-lg">
+                    <span class="font-medium text-gray-700">室内温度:</span>
+                    <span class="text-lg font-bold ${indoorTempColor}">
+                      ${acData.IndoorTemp}°C
+                    </span>
+                  </div>
+                  
+                  <div class="flex justify-between items-center p-3 bg-gray-50 rounded-lg">
+                    <span class="font-medium text-gray-700">室内湿度:</span>
+                    <span class="text-lg font-bold ${humidityColor}">
+                      ${acData.IndoorHumidity}%
+                    </span>
+                  </div>
+                </div>
+                
+                <!-- 压缩机状态 -->
+                <div class="space-y-4">
+                  <div class="p-3 bg-gray-50 rounded-lg">
+                    <div class="flex justify-between items-center">
+                      <span class="font-medium text-gray-700">压缩机一:</span>
+                      <span class="px-3 py-1 rounded-full text-sm font-medium ${comp1Color} bg-opacity-20 ${acData.Comp1 ? 'bg-green-100' : 'bg-yellow-100'}">
+                        ${comp1Status}
+                      </span>
+                    </div>
+                  </div>
+                  
+                  <div class="p-3 bg-gray-50 rounded-lg">
+                    <div class="flex justify-between items-center">
+                      <span class="font-medium text-gray-700">压缩机二:</span>
+                      <span class="px-3 py-1 rounded-full text-sm font-medium ${comp2Color} bg-opacity-20 ${acData.Comp2 ? 'bg-green-100' : 'bg-yellow-100'}">
+                        ${comp2Status}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+                
+                <!-- 安全范围说明 -->
+                <div class="p-3 bg-blue-50 rounded-lg text-xs text-blue-700 mt-4">
+                  <p><strong>安全范围:</strong></p>
+                  <p>送风: ${SUPPLY_TEMP_SAFETY_RANGE.min}-${SUPPLY_TEMP_SAFETY_RANGE.max}°C</p>
+                  <p>室温: ${TEMP_SAFETY_RANGE.min}-${TEMP_SAFETY_RANGE.max}°C</p>
+                  <p>湿度: ${HUMIDITY_SAFETY_RANGE.min}-${HUMIDITY_SAFETY_RANGE.max}%</p>
+                </div>
+              </div>
+            </div>
+          `;
+        }
+      } catch (error) {
+        console.error(`获取${acName}数据失败:`, error);
+        document.getElementById(containerId).innerHTML = `
+          <div class="bg-red-50 border border-red-200 rounded-lg p-4 h-full flex flex-col justify-center">
+            <div class="flex items-center mb-2">
+              <svg class="w-5 h-5 text-red-500 mr-3" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"></path>
+              </svg>
+              <h3 class="text-lg font-bold text-red-700">数据获取失败</h3>
+            </div>
+            <p class="text-red-700">无法连接到空调监控系统</p>
+          </div>
+        `;
+      }
+    }
+
+    // 页面加载时获取所有数据
     fetchStatus();
+    fetchAcData(AC_API_URL_WEST, 'ac-monitor-west', '西侧空调');
+    fetchAcData(AC_API_URL_EAST, 'ac-monitor-east', '东侧空调');
     
-    // 每30秒自动刷新
+    // 每30秒自动刷新所有数据
     setInterval(fetchStatus, 30000);
+    setInterval(() => fetchAcData(AC_API_URL_WEST, 'ac-monitor-west', '西侧空调'), 30000);
+    setInterval(() => fetchAcData(AC_API_URL_EAST, 'ac-monitor-east', '东侧空调'), 30000);
   </script>
 </body>
 </html>

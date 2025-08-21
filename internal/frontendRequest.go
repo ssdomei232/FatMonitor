@@ -31,52 +31,56 @@ func HandleFrontendRequest(c *gin.Context) {
 
 // 查询空调概况
 func handleACPreview(c *gin.Context) {
-	// agentID, err := strconv.Atoi(c.DefaultQuery("id"))
-	// if err != nil {
-	// 	c.JSON(http.StatusBadRequest, gin.H{
-	// 		"code":    400,
-	// 		"message": "无效的参数",
-	// 	})
-	// 	return
-	// }
-	// db := HandleSqlConnection()
-	// defer db.Close()
+	agentID, err := strconv.Atoi(c.DefaultQuery("id", ""))
+	if err != nil {
+		c.JSON(400, gin.H{
+			"code":    400,
+			"message": "无效的参数",
+		})
+		return
+	}
+	db := HandleSqlConnection()
+	defer db.Close()
 
-	// rows, err := db.Query("SELECT id, type, host, agentName FROM agents")
-	// if err != nil {
-	// 	log.Printf("数据库查询失败: %v\n", err)
-	// 	c.AbortWithStatusJSON(500, gin.H{"code": 500, "error": "数据库查询失败", "message": err})
-	// 	return
-	// }
-	// defer rows.Close()
+	type ACPreview struct {
+		SupplyTemp     uint16
+		IndoorTemp     uint16
+		IndoorHumidity uint16
+		Comp1          bool
+		Comp2          bool
+	}
 
-	// var agents []struct {
-	// 	ID        int    `json:"id"`
-	// 	AgentName string `json:"agentName"`
-	// }
+	queryList := []string{"SupplyTemp", "IndoorTemp", "IndoorHumidity", "Comp1", "Comp2"}
+	var previewMessage ACPreview
+	for _, dataType := range queryList {
+		var data uint64
+		err := db.QueryRow("SELECT data FROM ACHistory WHERE agentID = ? AND dataType = ? ORDER BY timestamp DESC LIMIT 1", agentID, dataType).Scan(&data)
+		if err != nil {
+			c.JSON(400, gin.H{
+				"code":    400,
+				"message": "无效的参数",
+			})
+			return
+		}
 
-	// for rows.Next() {
-	// 	var agent struct {
-	// 		ID        int    `json:"id"`
-	// 		AgentName string `json:"agentName"`
-	// 	}
-	// 	if err := rows.Scan(&agent.ID, &agent.Type, &agent.Host, &agent.AgentName); err != nil {
-	// 		log.Printf("扫描行失败: %v\n", err)
-	// 		c.AbortWithStatusJSON(500, gin.H{"code": 500, "error": "扫描行失败", "message": err})
-	// 		return
-	// 	}
-	// 	agents = append(agents, agent)
-	// }
+		switch dataType {
+		case "SupplyTemp":
+			previewMessage.SupplyTemp = uint16(data)
+		case "IndoorTemp":
+			previewMessage.IndoorTemp = uint16(data)
+		case "IndoorHumidity":
+			previewMessage.IndoorHumidity = uint16(data)
+		case "Comp1":
+			previewMessage.Comp1 = data != 0
+		case "Comp2":
+			previewMessage.Comp2 = data != 0
+		}
+	}
 
-	// if err := rows.Err(); err != nil {
-	// 	log.Printf("数据遍历失败: %v\n", err)
-	// 	c.AbortWithStatusJSON(500, gin.H{"code": 500, "error": "数据遍历失败", "message": err})
-	// 	return
-	// }
-
-	// c.JSON(http.StatusOK, gin.H{
-	// 	"code":    200,
-	// 	"message": agents})
+	c.JSON(200, gin.H{
+		"code":    200,
+		"message": previewMessage,
+	})
 }
 
 // 查询正在告警的项目
