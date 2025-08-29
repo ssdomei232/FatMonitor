@@ -5,6 +5,7 @@ import (
 	"log"
 
 	"git.mmeiblog.cn/mei/FatMonitor/configs"
+	_ "github.com/mattn/go-sqlite3"
 )
 
 func HandleSqlConnection() *sql.DB {

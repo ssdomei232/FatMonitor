@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
   <title>设备状态监控</title>
   <!-- Tailwind CSS CDN -->
-  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://static.mmeiblog.cn/assets/js/tailwindcss/3.4.16.js"></script>
   <style>
     /* 自定义时间戳样式 */
     .timestamp::before {
@@ -27,7 +27,7 @@
   </div>
 
   <script>
-    // 模拟API地址（请替换为真实地址）
+    // API地址
     const API_URL = '/public/warning';
     const AC_API_URL_WEST = '/public/acPreview?id=2'; // 西侧空调
     const AC_API_URL_EAST = '/public/acPreview?id=1'; // 东侧空调
@@ -186,6 +186,18 @@
                       <span class="font-medium text-gray-700">压缩机二:</span>
                       <span class="px-3 py-1 rounded-full text-sm font-medium ${comp2Color} bg-opacity-20 ${acData.Comp2 ? 'bg-green-100' : 'bg-yellow-100'}">
                         ${comp2Status}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- 刷新时间 -->
+                <div class="space-y-4">
+                  <div class="p-3 bg-gray-50 rounded-lg">
+                    <div class="flex justify-between items-center">
+                      <span class="font-medium text-gray-700">数据获取时间:</span>
+                      <span class="px-3 py-1 rounded-full text-sm font-medium bg-black-100 bg-opacity-20">
+                        ${formatTimestamp(acData.timestamp)}
                       </span>
                     </div>
                   </div>

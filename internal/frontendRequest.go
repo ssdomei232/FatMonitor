@@ -43,6 +43,7 @@ func handleACPreview(c *gin.Context) {
 	defer db.Close()
 
 	type ACPreview struct {
+		Timestamp      int64 `json:"timestamp"`
 		SupplyTemp     uint16
 		IndoorTemp     uint16
 		IndoorHumidity uint16
@@ -75,6 +76,14 @@ func handleACPreview(c *gin.Context) {
 		case "Comp2":
 			previewMessage.Comp2 = data != 0
 		}
+	}
+	err = db.QueryRow("SELECT timestamp FROM acHistory WHERE agentID = ? ORDER BY timestamp DESC LIMIT 1", agentID).Scan(&previewMessage.Timestamp)
+	if err != nil {
+		c.JSON(200, gin.H{
+			"code":    500,
+			"message": "Failed to query latest timestamp",
+		})
+		return
 	}
 
 	c.JSON(200, gin.H{
